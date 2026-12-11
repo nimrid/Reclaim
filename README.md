@@ -1,36 +1,90 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Reclaim — Autonomous Solana Tax-Loss Harvest & Rent-Reclaim Agent
 
-## Getting Started
+**Research, monitor, decide, and act on underwater Solana positions — with every figure grounded in live CoinGecko Analyst API data.**
 
-First, run the development server:
+Execution utilities like Sol Incinerator handle the mechanics of closing accounts or selling dead assets once you already know what to dump. **Reclaim is the AI decision, research, and monitoring layer**: it audits your live Solana realized gains vs. unrealized losses, scores every holding on a **4-Pillar Conviction Model** so you don't dump active ecosystems (`wNEAR`, `ZEC`, etc.) for a small tax offset, prioritizes Short-Term losses, recommends CoinGecko Megafilter rotation peers, monitors watch rules autonomously via **per-user Telegram DM alerts**, and executes zero-fee Jupiter swaps + `VersionedTransaction` SPL rent reclamation.
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
-```
+---
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+## How CoinGecko API is Used
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+Reclaim uses **11 live CoinGecko Pro / Analyst API endpoints exclusively** (zero mock data or fabricated fallbacks). Every metric in the UI links directly to its source endpoint and UTC fetch timestamp via the **"Why?" Citations Drawer** and the **Agent Tool Trace**:
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+| CoinGecko Endpoint | How Reclaim Uses It |
+| :--- | :--- |
+| `GET /onchain/wallets/{address}/pnl` | Pulls realized Solana PnL (target gains to offset), per-token unrealized PnL, and average buy cost basis. |
+| `GET /onchain/wallets/{address}/balances` | Retrieves Solana token holdings, live USD value, 24h price change, and **DEX pool liquidity (`total_reserve_in_usd`)** per holding. |
+| `GET /onchain/networks/solana/wallets/{address}/trades` | Reconstructs earliest acquisition timestamps to classify **Short-Term (<365d)** vs. **Long-Term (≥365d)** holding periods. |
+| `GET /onchain/networks/solana/tokens/{address}` | Fetches 24h DEX volume, token logos, GT score, and live pool reserves (also used by the autonomous Sentinel). |
+| `GET /onchain/networks/solana/tokens/{address}/holders_chart` | Measures 30-day unique holder growth to detect active recovery vs. dying demand. |
+| `GET /onchain/networks/solana/tokens/{address}/top_holders` | Surfaces top-10 supply concentration risk inside the Evidence Drawer. |
+| `GET /onchain/networks/solana/tokens/{address}/top_traders` | Computes the **Smart-Money Exit Signal** (realized vs. unrealized retention of the top 5 profitable traders). |
+| `GET /coins/{id}` | Powers the **4-Pillar Conviction Score** using global market rank, global 24h volume, 1Y performance, categories, and GitHub developer commits so active ecosystems (e.g., `wNEAR`, `ZEC`) are protected by default. |
+| `GET /onchain/pools/megafilter` | Powers **Harvest & Rotate** by surfacing CoinGecko-listed, high-liquidity Solana pools (`cbBTC`, `WETH`, `ZEC`, `syrupUSDC`) as optional Jupiter swap destinations. |
+| `GET /onchain/simple/networks/solana/token_price/{addresses}` | Powers the **Live Jupiter vs. CoinGecko Spread Guard** immediately before signing swaps. |
+| `WSS wss://stream.coingecko.com/v1` (`OnchainSimpleTokenPrice` / `G1`) | Server-side WebSocket → SSE proxy (`/api/stream`) streaming live Solana token prices and pool liquidity into the audited ledger without exposing the API key to the browser. |
+| `GET /simple/price?ids=solana&vs_currencies=usd` | Live SOL/USD pricing for exact rent-reclaim valuation. |
 
-## Learn More
+*Market prices, wallet PnL, pool liquidity, and holder analytics are powered by [CoinGecko API](https://www.coingecko.com/en/api).*
 
-To learn more about Next.js, take a look at the following resources:
+---
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+## Autonomous Agent & Monitoring Architecture
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+- **Tool-Calling AI Agent (`/api/agent`):** Multi-turn OpenAI-compatible tool-calling loop (`META_MODEL_API_BASE`) where the model is strictly barred from inventing figures and must call deterministic tools: `get_wallet_overview`, `deep_research_token`, `simulate_harvest_batch`, `find_rotation_peers`, and `create_sentinel_rule`. Every answer displays a live **Grounded Tool Trace**.
+- **Autonomous Dec 31 Harvest Sentinel (`/api/sentinel`, `/api/sentinel/tick`):** Persists per-wallet watch rules (`pool_liquidity_below`, `holders_drop_below`, `price_below`, `price_above`), evaluates them against live CoinGecko data on a 60s heartbeat or on-demand tick, logs every cited `EVALUATED` / `TRIGGERED` decision, and stages ready-to-sign batches automatically.
+- **Per-User Telegram DM Alerts (`/api/telegram`, `/api/telegram/webhook`):** Each user pairs their own Telegram account to their Solana wallet via a 1-click `@BotFather` deep-link (`t.me/<bot>?start=<code>`). Triggered Sentinel alerts go directly to that individual user's Telegram DM with CoinGecko citations.
 
-## Deploy on Vercel
+---
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+## How Solana is Used
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+- **Wallet Integration:** Connects automatically via the Solana Wallet Standard (Phantom, Solflare, Backpack), plus a read-only address audit mode to inspect any mainnet wallet in seconds.
+- **SPL Account & Dynamic Rent Discovery:** Queries `getMinimumBalanceForRentExemption(165)` live (adapting across Solana's 5-phase rent reduction rollout) and `getParsedTokenAccountsByOwner` for both `TOKEN_PROGRAM_ID` and `TOKEN_2022_PROGRAM_ID`, while auto-shielding single-unit 0-decimal SPL NFTs.
+- **Non-Destructive Excess Rent Sweep (P-Token `WithdrawExcessLamports`):** Detects every kept/active SPL token account holding surplus lamports above the new rent-exempt floor and sweeps excess SOL back to the user via instruction discriminator `38` (`0x26`) — without closing accounts or touching token balances (0% fee).
+- **Liquid Tax-Loss Swaps & Rotation:** Quotes and builds versioned swap transactions via the **Jupiter Swap API** (`Swap & Harvest` bucket — an explicit onchain DEX sale into USDC or a CoinGecko Megafilter peer) with an inline Jupiter vs. CoinGecko spread guard.
+- **Atomic Burn & Rent Reclaim (`VersionedTransaction`):** Chunks up to 4 dead/empty SPL accounts per v0 `VersionedTransaction` using `createBurnInstruction` + `createCloseAccountInstruction`, returning 100% of each account's live locked SOL rent (0% protocol fee) directly to the user's wallet.
+- **CPA Disposal Receipt:** Exports a timestamped CSV containing mint address, cost basis, CoinGecko fair-market value at disposal, realized loss, reclaimed SOL rent, and Solscan transaction signature.
+
+---
+
+## Setup & Local Run
+
+1. **Install dependencies**
+   ```bash
+   npm install --legacy-peer-deps
+   ```
+
+2. **Configure environment variables**
+   ```bash
+   cp .env.example .env.local
+   ```
+   Fill in your keys in `.env.local` (never commit `.env` or `.env.local`):
+   ```env
+   COINGECKO_API_KEY=CG-your-pro-analyst-api-key-here
+   NEXT_PUBLIC_SOLANA_RPC_URL=https://api.mainnet-beta.solana.com
+   META_MODEL_API_BASE=https://api.openai.com/v1
+   META_MODEL_API_KEY=your-model-api-key-here
+   META_MODEL_NAME=gpt-4o-mini
+   # Optional: Per-user Telegram DM alerts via @BotFather
+   TELEGRAM_BOT_TOKEN=
+   NEXT_PUBLIC_TELEGRAM_BOT_USERNAME=
+   ```
+
+3. **Run the development server**
+   ```bash
+   npm run dev
+   ```
+   Open [http://localhost:3000](http://localhost:3000).
+
+---
+
+## Design Philosophy
+
+Built around **Editorial Calm** (see `brand.md`): warm alabaster paper light mode (with a Quiet Obsidian dark toggle), `Instrument Serif` verdict headlines, `JetBrains Mono` tabular numerals, state-only semantic color, and a Pre-Flight Review Sheet before any irreversible onchain signature.
+
+---
+
+## Disclaimer & Tax Mechanics Note
+
+Reclaim is an informational portfolio, research, and onchain execution tool—not tax, legal, or financial advice. **Swap & Harvest** executes an actual onchain DEX sale via Jupiter; **Burn & Reclaim** closes empty/dead SPL accounts to recover rent, and burning a token without a counterparty may be treated differently from a sale depending on your jurisdiction. Always consult a qualified CPA regarding capital-loss, disposal, and wash-sale rules where you file taxes.

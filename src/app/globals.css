@@ -1,26 +1,153 @@
 @import "tailwindcss";
 
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  --background: oklch(0.988 0.004 85);
+  --surface: oklch(1 0 0);
+  --surface-subtle: oklch(0.965 0.005 85);
+  --foreground: oklch(0.18 0.012 260);
+  --muted-foreground: oklch(0.47 0.012 260);
+  --border: oklch(0.90 0.006 85);
+  --border-strong: oklch(0.83 0.008 85);
+  --primary: oklch(0.22 0.018 255);
+  --primary-foreground: oklch(0.988 0.004 85);
+  --ring: oklch(0.46 0.12 155);
+
+  --positive: oklch(0.44 0.12 155);
+  --positive-soft: oklch(0.955 0.025 155);
+  --positive-border: oklch(0.86 0.06 155);
+
+  --warning: oklch(0.52 0.13 72);
+  --warning-soft: oklch(0.965 0.035 82);
+  --warning-border: oklch(0.87 0.07 80);
+
+  --destructive: oklch(0.49 0.16 24);
+  --destructive-soft: oklch(0.96 0.025 24);
+  --destructive-border: oklch(0.87 0.06 24);
+}
+
+.dark {
+  --background: oklch(0.145 0.008 260);
+  --surface: oklch(0.18 0.009 260);
+  --surface-subtle: oklch(0.215 0.01 260);
+  --foreground: oklch(0.96 0.004 85);
+  --muted-foreground: oklch(0.68 0.01 260);
+  --border: oklch(0.265 0.01 260);
+  --border-strong: oklch(0.34 0.012 260);
+  --primary: oklch(0.96 0.004 85);
+  --primary-foreground: oklch(0.145 0.008 260);
+  --ring: oklch(0.72 0.14 158);
+
+  --positive: oklch(0.74 0.14 158);
+  --positive-soft: oklch(0.22 0.035 158);
+  --positive-border: oklch(0.34 0.07 158);
+
+  --warning: oklch(0.78 0.14 78);
+  --warning-soft: oklch(0.23 0.04 78);
+  --warning-border: oklch(0.36 0.07 78);
+
+  --destructive: oklch(0.71 0.16 24);
+  --destructive-soft: oklch(0.23 0.045 24);
+  --destructive-border: oklch(0.36 0.08 24);
 }
 
 @theme inline {
   --color-background: var(--background);
+  --color-surface: var(--surface);
+  --color-surface-subtle: var(--surface-subtle);
   --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-border: var(--border);
+  --color-border-strong: var(--border-strong);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-ring: var(--ring);
+
+  --color-positive: var(--positive);
+  --color-positive-soft: var(--positive-soft);
+  --color-positive-border: var(--positive-border);
+
+  --color-warning: var(--warning);
+  --color-warning-soft: var(--warning-soft);
+  --color-warning-border: var(--warning-border);
+
+  --color-destructive: var(--destructive);
+  --color-destructive-soft: var(--destructive-soft);
+  --color-destructive-border: var(--destructive-border);
+
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  --font-serif: var(--font-instrument-serif), ui-serif, Georgia, serif;
+  --font-mono: var(--font-jetbrains-mono), ui-monospace, SFMono-Regular, monospace;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+* {
+  border-color: var(--border);
+}
+
+html {
+  scroll-behavior: smooth;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
 }
 
 body {
-  background: var(--background);
+  background-color: var(--background);
   color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  font-family: var(--font-sans);
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Focus ring consistency across interactive controls */
+:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+/* Refined Wallet Adapter overrides to match Editorial Calm */
+.wallet-adapter-modal-wrapper {
+  background: var(--surface) !important;
+  color: var(--foreground) !important;
+  border: 1px solid var(--border) !important;
+  border-radius: 16px !important;
+  font-family: var(--font-sans) !important;
+  box-shadow: 0 24px 48px -12px rgba(0, 0, 0, 0.18) !important;
+}
+
+.wallet-adapter-modal-title {
+  color: var(--foreground) !important;
+  font-family: var(--font-serif) !important;
+  font-size: 1.75rem !important;
+  font-weight: 400 !important;
+}
+
+.wallet-adapter-modal-list .wallet-adapter-button {
+  background: var(--surface-subtle) !important;
+  color: var(--foreground) !important;
+  border-radius: 10px !important;
+  font-family: var(--font-sans) !important;
+  font-size: 0.9rem !important;
+  font-weight: 500 !important;
+  transition: background-color 100ms ease-out !important;
+}
+
+.wallet-adapter-modal-list .wallet-adapter-button:hover {
+  background: var(--border) !important;
+}
+
+.wallet-adapter-modal-button-close {
+  background: var(--surface-subtle) !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }

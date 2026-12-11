@@ -32,6 +32,10 @@ yarn-error.log*
 
 # env files (can opt-in for committing if needed)
 .env*
+!.env.example
+
+# local sentinel runtime state
+.reclaim-sentinel.json
 
 # vercel
 .vercel
