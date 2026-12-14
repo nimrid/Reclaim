@@ -72,12 +72,25 @@ export function PreflightModal({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [receipts, setReceipts] = useState<DisposalReceiptRow[]>([]);
 
+  // Liquid fungible tokens (even if manually overridden from Protected) ALWAYS route to Jupiter swap, NEVER burn.
+  // Possible SPL NFTs are strictly blocked from batch burn/swap.
   const swapItems = useMemo(
-    () => selectedItems.filter((i) => i.bucket === "swap_harvest"),
+    () =>
+      selectedItems.filter(
+        (i) =>
+          !i.isPossibleNft &&
+          (i.bucket === "swap_harvest" || (i.poolLiquidityUsd >= 1_000 && i.valueUsd >= 0.5))
+      ),
     [selectedItems]
   );
   const burnItems = useMemo(
-    () => selectedItems.filter((i) => i.bucket !== "swap_harvest"),
+    () =>
+      selectedItems.filter(
+        (i) =>
+          !i.isPossibleNft &&
+          i.bucket !== "swap_harvest" &&
+          !(i.poolLiquidityUsd >= 1_000 && i.valueUsd >= 0.5)
+      ),
     [selectedItems]
   );
 
@@ -252,11 +265,15 @@ export function PreflightModal({
 
         const quote = await fetchJupiterQuote(item.mint, item.balanceRaw, selectedRotateMint);
         const swapTx = await buildJupiterSwapTx(quote, publicKey.toBase58());
+        const { blockhash, lastValidBlockHeight } = await connection.getLatestBlockhash("confirmed");
         const sig = await sendTransaction(swapTx, connection);
 
         setPhase("confirming");
         setStatusNote(`Confirming ${item.symbol} → ${destinationLabel} swap on Solana Mainnet...`);
-        await connection.confirmTransaction(sig, "confirmed");
+        await connection.confirmTransaction(
+          { signature: sig, blockhash, lastValidBlockHeight },
+          "confirmed"
+        );
 
         const livePrice = livePrices[item.mint] ?? item.priceUsd;
         completedRows.push({

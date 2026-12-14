@@ -257,6 +257,34 @@ export function CitationDrawer({ item, onClose }: CitationDrawerProps) {
                   <span className="truncate">{f.categories.slice(0, 2).join(" · ")}</span>
                 )}
               </div>
+
+              {item.sectorComparison && (
+                <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2.5 text-xs">
+                  <span className="text-muted-foreground">
+                    Sector ({item.sectorComparison.categoryName}):{" "}
+                    <strong className="font-mono text-foreground tabular-nums">
+                      {formatPct(item.sectorComparison.categoryChange24hPct)}
+                    </strong>{" "}
+                    24h
+                  </span>
+                  <span
+                    className={cn(
+                      "rounded-full border px-2 py-0.5 font-mono text-[10px] font-medium uppercase",
+                      item.sectorComparison.signal === "sector_laggard"
+                        ? "border-destructive-border bg-destructive-soft text-destructive"
+                        : item.sectorComparison.signal === "outperforming"
+                        ? "border-positive-border bg-positive-soft text-positive"
+                        : "border-warning-border bg-warning-soft text-warning"
+                    )}
+                  >
+                    {item.sectorComparison.signal === "sector_laggard"
+                      ? "Sector Laggard"
+                      : item.sectorComparison.signal === "outperforming"
+                      ? "Outperforming Sector"
+                      : "Macro Dip"}
+                  </span>
+                </div>
+              )}
             </section>
           )}
 
@@ -308,31 +336,70 @@ export function CitationDrawer({ item, onClose }: CitationDrawerProps) {
             </div>
           </section>
 
-          {/* Holder intelligence */}
+          {/* 30d Price vs. Holders Divergence */}
           <section className="rounded-xl border border-border bg-background p-4">
-            <div className="flex items-center justify-between">
-              <div>
-                <h3 className="text-xs font-medium tracking-wider text-muted-foreground uppercase">
-                  30d Holder Trajectory
-                </h3>
-                <p className="mt-1 font-mono text-sm font-medium text-foreground tabular-nums">
-                  {formatPct(item.holdersTrendPct)}
-                  {item.topHolderConcentrationPct !== null && (
-                    <span className="ml-2 text-xs font-normal text-muted-foreground">
-                      · Top 10 hold {item.topHolderConcentrationPct.toFixed(1)}%
-                    </span>
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-xs font-medium tracking-wider text-muted-foreground uppercase">
+                30d Price vs. Holders Divergence
+              </h3>
+              {item.priceTrend30dPct !== null && item.holdersTrendPct !== null && (
+                <span
+                  className={cn(
+                    "rounded-full border px-2 py-0.5 font-mono text-[10px] font-medium uppercase",
+                    item.priceTrend30dPct < -5 && item.holdersTrendPct > 2
+                      ? "border-warning-border bg-warning-soft text-warning"
+                      : item.priceTrend30dPct < -5 && item.holdersTrendPct < -1
+                      ? "border-destructive-border bg-destructive-soft text-destructive"
+                      : "border-border bg-surface-subtle text-muted-foreground"
                   )}
-                </p>
-              </div>
-              <Sparkline
-                points={item.holdersSparkline}
-                trendPct={item.holdersTrendPct}
-                width={110}
-                height={32}
-              />
+                >
+                  {item.priceTrend30dPct < -5 && item.holdersTrendPct > 2
+                    ? "Accumulation Divergence"
+                    : item.priceTrend30dPct < -5 && item.holdersTrendPct < -1
+                    ? "Confirmed Decay"
+                    : "Aligned"}
+                </span>
+              )}
             </div>
+
+            <div className="mt-3 grid grid-cols-2 gap-3">
+              <div className="rounded-lg border border-border bg-surface p-2.5">
+                <p className="text-[11px] text-muted-foreground">30d Price (OHLCV)</p>
+                <div className="mt-1.5 flex items-center justify-between gap-2">
+                  <span className="font-mono text-sm font-medium text-foreground tabular-nums">
+                    {formatPct(item.priceTrend30dPct)}
+                  </span>
+                  <Sparkline
+                    points={item.priceSparkline30d}
+                    trendPct={item.priceTrend30dPct}
+                    width={78}
+                    height={24}
+                  />
+                </div>
+              </div>
+
+              <div className="rounded-lg border border-border bg-surface p-2.5">
+                <p className="text-[11px] text-muted-foreground">30d Holders</p>
+                <div className="mt-1.5 flex items-center justify-between gap-2">
+                  <span className="font-mono text-sm font-medium text-foreground tabular-nums">
+                    {formatPct(item.holdersTrendPct)}
+                  </span>
+                  <Sparkline
+                    points={item.holdersSparkline}
+                    trendPct={item.holdersTrendPct}
+                    width={78}
+                    height={24}
+                  />
+                </div>
+              </div>
+            </div>
+
             <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2.5 text-xs text-muted-foreground">
-              <span>Buys / Sells: {item.buyCount} / {item.sellCount}</span>
+              <span>
+                Buys / Sells: {item.buyCount} / {item.sellCount}
+                {item.topHolderConcentrationPct !== null &&
+                  ` · Top 10: ${item.topHolderConcentrationPct.toFixed(1)}%`}
+              </span>
               <span>
                 {item.holdingPeriod === "short_term"
                   ? `Short-Term (${item.holdingDays ?? 0}d)`

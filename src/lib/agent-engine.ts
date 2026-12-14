@@ -1,10 +1,13 @@
 import { Connection, PublicKey } from "@solana/web3.js";
 import { TOKEN_PROGRAM_ID, TOKEN_2022_PROGRAM_ID } from "@solana/spl-token";
 import {
+  fetchCategoriesMapSafe,
   fetchCoinFundamentalsSafe,
+  fetchCoinInsightsSafe,
   fetchSolPriceUsd,
   fetchTokenHoldersChartSafe,
   fetchTokenInfoSafe,
+  fetchTokenOhlcv30dSafe,
   fetchTokenTopHoldersSafe,
   fetchTokenTopTradersSafe,
   fetchWalletBalances,
@@ -15,12 +18,14 @@ import {
 import { formatPct, formatSol, formatUsd } from "./format";
 import type {
   Citation,
+  CoinInsightItem,
   ConvictionAssessment,
   ConvictionPillar,
   ExcessRentAccount,
   FundamentalProfile,
   HarvestBucket,
   HoldingPeriod,
+  SectorComparison,
   SmartMoneySignal,
   TokenHarvestItem,
   WalletAuditResult,
@@ -584,12 +589,13 @@ export async function auditSolanaWallet(walletAddress: string): Promise<WalletAu
     throw new Error("Invalid Solana wallet address. Paste a valid base58 Solana public key.");
   }
 
-  const [balancesRes, pnlRes, tradesRes, solPriceRes, rpcResult] = await Promise.all([
+  const [balancesRes, pnlRes, tradesRes, solPriceRes, rpcResult, categoriesRes] = await Promise.all([
     fetchWalletBalances(walletAddress),
     fetchWalletPnl(walletAddress),
     fetchWalletTrades(walletAddress).catch(() => null),
     fetchSolPriceUsd(),
     fetchSolanaRpcTokenAccounts(walletAddress),
+    fetchCategoriesMapSafe(),
   ]);
 
   const rpcAccounts = rpcResult.accounts;
@@ -597,6 +603,7 @@ export async function auditSolanaWallet(walletAddress: string): Promise<WalletAu
 
   const topCitations: Citation[] = [balancesRes.citation, pnlRes.citation, solPriceRes.citation];
   if (tradesRes) topCitations.push(tradesRes.citation);
+  if (categoriesRes) topCitations.push(categoriesRes.citation);
 
   const solPriceUsd = solPriceRes.priceUsd;
   const cgBalances = (balancesRes.data?.data?.attributes?.balances ?? []).filter(
@@ -736,6 +743,8 @@ export async function auditSolanaWallet(walletAddress: string): Promise<WalletAu
       gtScore: number | null;
       holdersTrendPct: number | null;
       holdersSparkline: number[];
+      priceSparkline30d: number[];
+      priceTrend30dPct: number | null;
       topHolderConcentrationPct: number | null;
       smartMoney: SmartMoneySignal | null;
       fundamentals: FundamentalProfile | null;
@@ -746,9 +755,10 @@ export async function auditSolanaWallet(walletAddress: string): Promise<WalletAu
 
   await Promise.all(
     enrichTargets.map(async (p) => {
-      const [infoRes, holdersRes, topHoldersRes, topTradersRes] = await Promise.all([
+      const [infoRes, holdersRes, ohlcvRes, topHoldersRes, topTradersRes] = await Promise.all([
         fetchTokenInfoSafe(p.mint),
         fetchTokenHoldersChartSafe(p.mint),
+        fetchTokenOhlcv30dSafe(p.mint),
         fetchTokenTopHoldersSafe(p.mint),
         fetchTokenTopTradersSafe(p.mint),
       ]);
@@ -766,6 +776,7 @@ export async function auditSolanaWallet(walletAddress: string): Promise<WalletAu
       if (infoRes) citations.push(infoRes.citation);
       if (fundamentalsRes) citations.push(fundamentalsRes.citation);
       if (holdersRes) citations.push(holdersRes.citation);
+      if (ohlcvRes) citations.push(ohlcvRes.citation);
       if (topHoldersRes) citations.push(topHoldersRes.citation);
       if (topTradersRes) citations.push(topTradersRes.citation);
 
@@ -780,6 +791,8 @@ export async function auditSolanaWallet(walletAddress: string): Promise<WalletAu
         gtScore: typeof gtScore === "number" ? gtScore : null,
         holdersTrendPct: holdersRes?.trendPct ?? null,
         holdersSparkline: holdersRes?.sparkline ?? [],
+        priceSparkline30d: ohlcvRes?.sparkline ?? [],
+        priceTrend30dPct: ohlcvRes?.trendPct ?? null,
         topHolderConcentrationPct: topHoldersRes?.top10Pct ?? null,
         smartMoney: topTradersRes?.signal ?? null,
         fundamentals: fundamentalsRes?.profile ?? null,
@@ -822,6 +835,32 @@ export async function auditSolanaWallet(walletAddress: string): Promise<WalletAu
       fundamentals: extra?.fundamentals ?? null,
     });
 
+    // Compute Sector-Relative comparison (Macro Dip vs. Sector Laggard)
+    let sectorComparison: SectorComparison | null = null;
+    if (categoriesRes && extra?.fundamentals?.categories?.length) {
+      for (const catName of extra.fundamentals.categories) {
+        const match = categoriesRes.map.get(catName.toLowerCase());
+        if (match) {
+          const token24h = p.h24PriceChangePct;
+          const relativePct = token24h !== null ? token24h - match.change24hPct : null;
+          const signal: SectorComparison["signal"] =
+            relativePct !== null && relativePct <= -5
+              ? "sector_laggard"
+              : relativePct !== null && relativePct >= 3
+              ? "outperforming"
+              : "macro_dip";
+          sectorComparison = {
+            categoryName: match.name,
+            categoryChange24hPct: match.change24hPct,
+            tokenChange24hPct: token24h,
+            relativePct,
+            signal,
+          };
+          break;
+        }
+      }
+    }
+
     return {
       ...p,
       holdingPeriod,
@@ -833,6 +872,9 @@ export async function auditSolanaWallet(walletAddress: string): Promise<WalletAu
       gtScore: extra?.gtScore ?? null,
       holdersTrendPct: extra?.holdersTrendPct ?? null,
       holdersSparkline: extra?.holdersSparkline ?? [],
+      priceSparkline30d: extra?.priceSparkline30d ?? [],
+      priceTrend30dPct: extra?.priceTrend30dPct ?? null,
+      sectorComparison,
       topHolderConcentrationPct: extra?.topHolderConcentrationPct ?? null,
       topTradersRealizedUsd: extra?.smartMoney?.realizedPnlUsd ?? null,
       smartMoney: extra?.smartMoney ?? null,
@@ -930,6 +972,37 @@ export async function auditSolanaWallet(walletAddress: string): Promise<WalletAu
 
   const totalExcessRentSol = excessRentAccounts.reduce((acc, e) => acc + e.excessSol, 0);
 
+  // Fetch personalized CoinGecko /insights filtered to coins actually held in this wallet (+ solana)
+  const insightTargets: Array<{ coinId: string; symbol: string }> = [];
+  const seenCoinIds = new Set<string>();
+  for (const item of items) {
+    if (item.coingeckoCoinId && item.balance > 0 && !seenCoinIds.has(item.coingeckoCoinId)) {
+      seenCoinIds.add(item.coingeckoCoinId);
+      insightTargets.push({ coinId: item.coingeckoCoinId, symbol: item.symbol });
+      if (insightTargets.length >= 4) break;
+    }
+  }
+  if (!seenCoinIds.has("solana")) {
+    insightTargets.push({ coinId: "solana", symbol: "SOL" });
+  }
+
+  const insightResults = await Promise.all(
+    insightTargets.map((t) => fetchCoinInsightsSafe(t.coinId, t.symbol, 2))
+  );
+
+  const seenTitles = new Set<string>();
+  const dailyBrief: CoinInsightItem[] = [];
+  for (const res of insightResults) {
+    if (!res) continue;
+    topCitations.push(res.citation);
+    for (const entry of res.items) {
+      if (seenTitles.has(entry.title)) continue;
+      seenTitles.add(entry.title);
+      dailyBrief.push(entry);
+    }
+  }
+  dailyBrief.sort((a, b) => (b.postedAt > a.postedAt ? 1 : -1));
+
   return {
     walletAddress,
     auditedAt: new Date().toISOString(),
@@ -949,6 +1022,7 @@ export async function auditSolanaWallet(walletAddress: string): Promise<WalletAu
     items,
     bucketCounts,
     rpcTokenAccountsFound: rpcAccounts.size,
+    dailyBrief: dailyBrief.slice(0, 4),
     citations: topCitations,
     agentVerdict,
   };

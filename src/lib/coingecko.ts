@@ -1,4 +1,10 @@
-import type { Citation, FundamentalProfile, RotateCandidate, SmartMoneySignal } from "./types";
+import type {
+  Citation,
+  CoinInsightItem,
+  FundamentalProfile,
+  RotateCandidate,
+  SmartMoneySignal,
+} from "./types";
 
 const PRO_BASE_URL = "https://pro-api.coingecko.com/api/v3";
 
@@ -652,4 +658,105 @@ export async function fetchLiveTokenPrices(
     if (Number.isFinite(num)) prices[k] = num;
   }
   return { prices, citation: res.citation };
+}
+
+interface CgInsightRaw {
+  title?: string;
+  description?: string;
+  related_coin_ids?: string[];
+  posted_at?: string;
+}
+
+export async function fetchCoinInsightsSafe(
+  coinId: string,
+  matchedSymbol: string,
+  perPage = 2
+): Promise<{ items: CoinInsightItem[]; citation: Citation } | null> {
+  try {
+    const res = await cgFetch<CgInsightRaw[]>(
+      `/insights?coin_id=${encodeURIComponent(coinId)}&per_page=${perPage}`,
+      "/reference/insights",
+      `Live CoinGecko research insights for ${matchedSymbol} (${coinId})`
+    );
+    const arr = Array.isArray(res.data) ? res.data : [];
+    const items: CoinInsightItem[] = arr
+      .filter((i) => i.title && i.description)
+      .map((i) => ({
+        title: String(i.title),
+        description: String(i.description),
+        relatedCoinIds: Array.isArray(i.related_coin_ids) ? i.related_coin_ids : [coinId],
+        postedAt: i.posted_at || new Date().toISOString(),
+        matchedSymbol,
+      }));
+    if (items.length === 0) return null;
+    return { items, citation: res.citation };
+  } catch {
+    return null;
+  }
+}
+
+interface CgCategoryRaw {
+  id?: string;
+  name?: string;
+  market_cap_change_24h?: number | null;
+}
+
+export async function fetchCategoriesMapSafe(): Promise<{
+  map: Map<string, { name: string; change24hPct: number }>;
+  citation: Citation;
+} | null> {
+  try {
+    const res = await cgFetch<CgCategoryRaw[]>(
+      "/coins/categories?order=market_cap_desc",
+      "/reference/coins-categories",
+      "Global crypto sector 24h performance for macro-dip vs. laggard detection"
+    );
+    const map = new Map<string, { name: string; change24hPct: number }>();
+    for (const c of Array.isArray(res.data) ? res.data : []) {
+      if (!c.name || typeof c.market_cap_change_24h !== "number") continue;
+      map.set(c.name.toLowerCase(), {
+        name: c.name,
+        change24hPct: c.market_cap_change_24h,
+      });
+    }
+    return { map, citation: res.citation };
+  } catch {
+    return null;
+  }
+}
+
+interface CgTokenOhlcvPayload {
+  data?: {
+    attributes?: {
+      ohlcv_list?: Array<[number, number, number, number, number, number]>;
+    };
+  };
+}
+
+export async function fetchTokenOhlcv30dSafe(
+  mint: string
+): Promise<{ sparkline: number[]; trendPct: number | null; citation: Citation } | null> {
+  try {
+    const res = await cgFetch<CgTokenOhlcvPayload>(
+      `/onchain/networks/solana/tokens/${encodeURIComponent(mint)}/ohlcv/day?limit=30`,
+      "/reference/token-ohlcv-token-address",
+      `30-day daily price OHLCV for ${mint.slice(0, 6)}...`
+    );
+    const list = res.data?.data?.attributes?.ohlcv_list ?? [];
+    if (list.length < 2) return null;
+    // CoinGecko returns newest-first; reverse to chronological close prices
+    const closes = [...list]
+      .reverse()
+      .map((row) => Number(row[4]))
+      .filter((n) => Number.isFinite(n) && n > 0);
+    if (closes.length < 2) return null;
+    const trendPct = ((closes[closes.length - 1] - closes[0]) / closes[0]) * 100;
+    return {
+      sparkline: closes.slice(-24),
+      trendPct,
+      citation: res.citation,
+    };
+  } catch {
+    return null;
+  }
 }

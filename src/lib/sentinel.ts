@@ -2,8 +2,12 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import crypto from "node:crypto";
 import {
+  fetchCoinFundamentalsSafe,
+  fetchCoinInsightsSafe,
   fetchTokenHoldersChartSafe,
   fetchTokenInfoSafe,
+  fetchTokenTopTradersSafe,
+  resolveCanonicalCoinId,
 } from "./coingecko";
 import { formatPct, formatUsd } from "./format";
 import type { SentinelLogEntry, SentinelRule, SentinelTriggerType } from "./types";
@@ -57,8 +61,10 @@ async function readStore(): Promise<SentinelStore> {
   }
 }
 
+let storeWriteChain: Promise<void> = Promise.resolve();
+
 async function writeStore(store: SentinelStore): Promise<void> {
-  // Keep latest 100 log entries and non-expired pending codes
+  // Serialize concurrent writes (e.g. simultaneous G1 WebSocket ticks) and write atomically via temp file + rename
   const oneHourAgo = Date.now() - 60 * 60 * 1000;
   const trimmed: SentinelStore = {
     rules: store.rules,
@@ -67,7 +73,17 @@ async function writeStore(store: SentinelStore): Promise<void> {
     pendingLinks: store.pendingLinks.filter((p) => new Date(p.createdAt).getTime() > oneHourAgo),
     lastTelegramUpdateId: store.lastTelegramUpdateId,
   };
-  await fs.writeFile(STORE_PATH, JSON.stringify(trimmed, null, 2), "utf8");
+  const serialized = JSON.stringify(trimmed, null, 2);
+
+  storeWriteChain = storeWriteChain
+    .catch(() => undefined)
+    .then(async () => {
+      const tmpPath = `${STORE_PATH}.${process.pid}.${crypto.randomBytes(4).toString("hex")}.tmp`;
+      await fs.writeFile(tmpPath, serialized, "utf8");
+      await fs.rename(tmpPath, STORE_PATH);
+    });
+
+  await storeWriteChain;
 }
 
 function getTelegramConfig() {
@@ -156,34 +172,125 @@ export interface TelegramUpdate {
 export async function processTelegramUpdate(update: TelegramUpdate): Promise<boolean> {
   const text = update.message?.text?.trim() || "";
   const chatId = update.message?.chat?.id ? String(update.message.chat.id) : "";
-  if (!chatId || !text.startsWith("/start")) return false;
-
-  const parts = text.split(/\s+/);
-  const code = parts[1]?.trim();
-  if (!code) return false;
+  if (!chatId || !text) return false;
 
   const store = await readStore();
-  const pending = store.pendingLinks.find((p) => p.code === code);
-  if (!pending) return false;
-
-  const username = update.message?.from?.username || update.message?.chat?.username || null;
-  store.telegramLinks[pending.walletAddress] = {
-    walletAddress: pending.walletAddress,
-    chatId,
-    username,
-    linkedAt: new Date().toISOString(),
-  };
-  store.pendingLinks = store.pendingLinks.filter((p) => p.code !== code);
   if (update.update_id > store.lastTelegramUpdateId) {
     store.lastTelegramUpdateId = update.update_id;
   }
-  await writeStore(store);
 
-  await sendTelegramMessage(
-    chatId,
-    `✅ *Reclaim Sentinel connected*\n\nWallet: \`${pending.walletAddress.slice(0, 6)}...${pending.walletAddress.slice(-6)}\`\n\nYou'll receive grounded CoinGecko alerts here whenever your watch rules trigger.`
-  );
-  return true;
+  // 1. Pairing flow: /start rc_<code>
+  if (text.startsWith("/start")) {
+    const parts = text.split(/\s+/);
+    const code = parts[1]?.trim();
+    if (!code) {
+      await writeStore(store);
+      await sendTelegramMessage(
+        chatId,
+        "👋 *Welcome to Reclaim Sentinel.*\n\nClick *Connect Telegram* inside the Reclaim web app to pair your Solana wallet, or use `/status`, `/brief`, or `/check` once paired."
+      );
+      return true;
+    }
+
+    const pending = store.pendingLinks.find((p) => p.code === code);
+    if (!pending) {
+      await writeStore(store);
+      return false;
+    }
+
+    const username = update.message?.from?.username || update.message?.chat?.username || null;
+    store.telegramLinks[pending.walletAddress] = {
+      walletAddress: pending.walletAddress,
+      chatId,
+      username,
+      linkedAt: new Date().toISOString(),
+    };
+    store.pendingLinks = store.pendingLinks.filter((p) => p.code !== code);
+    await writeStore(store);
+
+    await sendTelegramMessage(
+      chatId,
+      `✅ *Reclaim Sentinel connected*\n\nWallet: \`${pending.walletAddress.slice(0, 6)}...${pending.walletAddress.slice(-6)}\`\n\nCommands you can message anytime:\n• \`/status\` — Active watch rules & last live checks\n• \`/brief\` — Live CoinGecko Insights for your watched tokens\n• \`/check\` — Run an immediate live CoinGecko Sentinel check`
+    );
+    return true;
+  }
+
+  // 2. Interactive 2-way commands for paired users (/status, /brief, /check)
+  const linkedEntry = Object.values(store.telegramLinks).find((l) => l.chatId === chatId);
+  if (!linkedEntry) {
+    await writeStore(store);
+    return false;
+  }
+
+  const cmd = text.split(/\s+/)[0].toLowerCase();
+  const wallet = linkedEntry.walletAddress;
+
+  if (cmd === "/status") {
+    await writeStore(store);
+    const rules = store.rules.filter((r) => r.walletAddress === wallet && r.active);
+    if (rules.length === 0) {
+      await sendTelegramMessage(
+        chatId,
+        `📊 *Reclaim Status* (\`${wallet.slice(0, 6)}...${wallet.slice(-4)}\`)\n\nNo active watch rules yet. Add a rule in Reclaim or ask the AI Agent to watch a token.`
+      );
+      return true;
+    }
+    const lines = rules
+      .slice(0, 8)
+      .map(
+        (r) =>
+          `• *${r.symbol}* [${r.status.toUpperCase()}] — \`${r.triggerType}\` @ ${r.threshold} (last: ${r.lastObservedValue ?? "pending"})`
+      )
+      .join("\n");
+    await sendTelegramMessage(
+      chatId,
+      `📊 *Reclaim Watch Status* (\`${wallet.slice(0, 6)}...${wallet.slice(-4)}\`)\n\n${lines}\n\nSend \`/check\` to evaluate now.`
+    );
+    return true;
+  }
+
+  if (cmd === "/check") {
+    await writeStore(store);
+    const res = await runSentinelTick(wallet);
+    const triggeredCount = res.newLogs.filter((l) => l.verdict === "TRIGGERED").length;
+    const summaryLines = res.newLogs
+      .slice(0, 5)
+      .map((l) => `• *${l.symbol}* (${l.verdict}): ${l.reason}`)
+      .join("\n");
+    await sendTelegramMessage(
+      chatId,
+      `🔍 *Live Sentinel Check Complete*\nEvaluated ${res.newLogs.length} rule(s), ${triggeredCount} triggered.\n\n${summaryLines || "No active rules to evaluate."}`
+    );
+    return true;
+  }
+
+  if (cmd === "/brief") {
+    await writeStore(store);
+    const rules = store.rules.filter((r) => r.walletAddress === wallet);
+    const targets: Array<{ coinId: string; symbol: string }> = [{ coinId: "solana", symbol: "SOL" }];
+    for (const r of rules) {
+      const cid = resolveCanonicalCoinId(null, r.symbol);
+      if (cid && !targets.some((t) => t.coinId === cid)) {
+        targets.push({ coinId: cid, symbol: r.symbol });
+      }
+      if (targets.length >= 3) break;
+    }
+    const insightsNested = await Promise.all(
+      targets.map((t) => fetchCoinInsightsSafe(t.coinId, t.symbol, 1))
+    );
+    const insights = insightsNested
+      .flatMap((r) => r?.items ?? [])
+      .slice(0, 3);
+    await sendDailyBriefTelegram(
+      wallet,
+      `Monitoring ${rules.filter((r) => r.active).length} active watch rule(s) on Solana.`,
+      insights
+    );
+    return true;
+  }
+
+  await writeStore(store);
+  return false;
 }
 
 /**
@@ -222,6 +329,27 @@ export async function sendTestTelegramAlert(walletAddress: string): Promise<bool
     link.chatId,
     `🔔 *Reclaim Sentinel Test Alert*\n\nYour Solana wallet \`${walletAddress.slice(0, 6)}...${walletAddress.slice(-6)}\` is live-connected. Triggered CoinGecko watch rules will arrive directly in this chat.`
   );
+}
+
+export async function sendDailyBriefTelegram(
+  walletAddress: string,
+  verdict: string,
+  insights: Array<{ matchedSymbol: string; title: string; description: string }>
+): Promise<boolean> {
+  const store = await readStore();
+  const link = store.telegramLinks[walletAddress];
+  if (!link) return false;
+
+  const lines = insights
+    .slice(0, 3)
+    .map((i) => `• *${i.matchedSymbol}*: ${i.title}\n  _${i.description.slice(0, 140)}${i.description.length > 140 ? "..." : ""}_`)
+    .join("\n\n");
+
+  const body = `☀️ *Reclaim Daily Wallet Brief*\n\`${walletAddress.slice(0, 6)}...${walletAddress.slice(-6)}\`\n\n${verdict}${
+    lines ? `\n\n*CoinGecko Insights for Your Holdings:*\n${lines}` : ""
+  }\n\n_Powered by CoinGecko Analyst API (/insights, /wallets/pnl)_`;
+
+  return sendTelegramMessage(link.chatId, body);
 }
 
 export async function getSentinelState(walletAddress: string): Promise<{
@@ -276,16 +404,95 @@ export async function deleteSentinelRule(ruleId: string): Promise<boolean> {
   return false;
 }
 
+/**
+ * Autonomously runs a grounded CoinGecko + LLM diagnosis whenever a Sentinel rule triggers,
+ * explaining WHY it triggered and whether to harvest or hold — zero hallucination.
+ */
+async function generateAutonomousDiagnosis(
+  rule: SentinelRule,
+  triggerReason: string
+): Promise<string | undefined> {
+  const coinId = resolveCanonicalCoinId(null, rule.symbol);
+  const [holdersRes, topTradersRes, fundRes, insightsRes] = await Promise.all([
+    fetchTokenHoldersChartSafe(rule.mint),
+    fetchTokenTopTradersSafe(rule.mint),
+    coinId ? fetchCoinFundamentalsSafe(coinId) : Promise.resolve(null),
+    coinId ? fetchCoinInsightsSafe(coinId, rule.symbol, 1) : Promise.resolve(null),
+  ]);
+
+  const evidence = {
+    symbol: rule.symbol,
+    triggerReason,
+    holders30dTrendPct: holdersRes?.trendPct ?? null,
+    smartMoney: topTradersRes?.signal?.summary ?? null,
+    globalRank: fundRes?.profile.marketCapRank ?? null,
+    priceChange1yPct: fundRes?.profile.priceChange1yPct ?? null,
+    latestInsight: insightsRes?.items[0]
+      ? `${insightsRes.items[0].title}: ${insightsRes.items[0].description}`
+      : null,
+  };
+
+  // Deterministic grounded fallback if LLM env is not configured
+  const fallbackBits: string[] = [];
+  if (evidence.latestInsight) fallbackBits.push(`CoinGecko Insight: ${evidence.latestInsight.slice(0, 140)}`);
+  if (evidence.holders30dTrendPct !== null) {
+    fallbackBits.push(`30d holders ${formatPct(evidence.holders30dTrendPct)}`);
+  }
+  if (evidence.smartMoney) fallbackBits.push(evidence.smartMoney);
+  if (evidence.globalRank) fallbackBits.push(`Global Rank #${evidence.globalRank}`);
+  const deterministicSummary =
+    fallbackBits.length > 0 ? fallbackBits.join(" · ") : undefined;
+
+  const base = process.env.META_MODEL_API_BASE?.trim();
+  const apiKey = process.env.META_MODEL_API_KEY?.trim();
+  const model = process.env.META_MODEL_NAME?.trim() || "gpt-4o-mini";
+  if (!base || !apiKey) return deterministicSummary;
+
+  try {
+    const res = await fetch(`${base.replace(/\/$/, "")}/chat/completions`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${apiKey}`,
+      },
+      body: JSON.stringify({
+        model,
+        temperature: 0.15,
+        max_tokens: 130,
+        messages: [
+          {
+            role: "system",
+            content:
+              "You are Reclaim's autonomous Sentinel analyst. In 2 concise sentences, explain why this trigger fired and recommend Harvest or Hold using ONLY the provided CoinGecko JSON evidence. Never invent any numbers.",
+          },
+          { role: "user", content: JSON.stringify(evidence) },
+        ],
+      }),
+    });
+    if (!res.ok) return deterministicSummary;
+    const payload = (await res.json()) as {
+      choices?: Array<{ message?: { content?: string } }>;
+    };
+    return payload.choices?.[0]?.message?.content?.trim() || deterministicSummary;
+  } catch {
+    return deterministicSummary;
+  }
+}
+
 async function notifyUserIfConfigured(
   store: SentinelStore,
   entry: SentinelLogEntry
 ): Promise<void> {
+  const diagnosisBlock = entry.aiDiagnosis
+    ? `\n\n🧠 *Autonomous AI Diagnosis (CoinGecko):*\n${entry.aiDiagnosis}`
+    : "";
+
   // 1. Per-user Telegram DM (linked to this specific wallet)
   const tgLink = store.telegramLinks[entry.walletAddress];
   if (tgLink) {
     await sendTelegramMessage(
       tgLink.chatId,
-      `🚨 *Reclaim Sentinel Triggered (${entry.symbol})*\n\n${entry.reason}\n\n• Wallet: \`${entry.walletAddress.slice(0, 6)}...${entry.walletAddress.slice(-6)}\`\n• Source: \`GET ${entry.coingeckoEndpoint}\`\n• Time: ${new Date(entry.timestamp).toUTCString()}\n\nOpen Reclaim to review & sign the staged harvest batch.`
+      `🚨 *Reclaim Sentinel Triggered (${entry.symbol})*\n\n${entry.reason}${diagnosisBlock}\n\n• Wallet: \`${entry.walletAddress.slice(0, 6)}...${entry.walletAddress.slice(-6)}\`\n• Source: \`GET ${entry.coingeckoEndpoint}\`\n• Time: ${new Date(entry.timestamp).toUTCString()}\n\nOpen Reclaim to review & sign the staged harvest batch.`
     );
   }
 
@@ -297,7 +504,7 @@ async function notifyUserIfConfigured(
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        content: `🚨 **Reclaim Sentinel Triggered (${entry.symbol})**\n${entry.reason}\nSource: \`GET ${entry.coingeckoEndpoint}\` · ${entry.timestamp}`,
+        content: `🚨 **Reclaim Sentinel Triggered (${entry.symbol})**\n${entry.reason}${entry.aiDiagnosis ? `\n**AI Diagnosis:** ${entry.aiDiagnosis}` : ""}\nSource: \`GET ${entry.coingeckoEndpoint}\` · ${entry.timestamp}`,
       }),
     });
   } catch {
@@ -370,6 +577,8 @@ export async function runSentinelTick(walletAddress: string): Promise<{
     rule.lastObservedValue = observedValue;
     rule.status = tripped ? "triggered" : "watching";
 
+    const aiDiagnosis = tripped ? await generateAutonomousDiagnosis(rule, reason) : undefined;
+
     const logEntry: SentinelLogEntry = {
       id: `sl_${crypto.randomBytes(5).toString("hex")}`,
       timestamp: now,
@@ -382,6 +591,7 @@ export async function runSentinelTick(walletAddress: string): Promise<{
       threshold: rule.threshold,
       triggerType: rule.triggerType,
       reason,
+      aiDiagnosis,
       coingeckoEndpoint: endpoint,
       stagedMints: tripped && rule.action === "stage_harvest" ? [rule.mint] : undefined,
     };
@@ -457,6 +667,7 @@ export async function evaluateLiveTickForSentinel(
 
     if (tripped) {
       rule.status = "triggered";
+      const aiDiagnosis = await generateAutonomousDiagnosis(rule, reason);
       const entry: SentinelLogEntry = {
         id: `sl_${crypto.randomBytes(5).toString("hex")}`,
         timestamp: now,
@@ -469,6 +680,7 @@ export async function evaluateLiveTickForSentinel(
         threshold: rule.threshold,
         triggerType: rule.triggerType,
         reason,
+        aiDiagnosis,
         coingeckoEndpoint: "WSS stream.coingecko.com/v1 (OnchainSimpleTokenPrice G1)",
         stagedMints: rule.action === "stage_harvest" ? [rule.mint] : undefined,
       };
@@ -483,5 +695,62 @@ export async function evaluateLiveTickForSentinel(
   }
 
   return triggeredLogs;
+}
+
+/**
+ * 24/7 Server-Side Autonomous Runner:
+ * 1) Processes incoming 2-way Telegram commands (/status, /brief, /check, /start)
+ * 2) Evaluates active Sentinel rules across ALL persisted wallets even with zero browser tabs open
+ */
+export async function runAutonomousCronPass(): Promise<{
+  walletsChecked: number;
+  rulesEvaluated: number;
+  rulesTriggered: number;
+  telegramUpdatesProcessed: number;
+}> {
+  const { token } = getTelegramConfig();
+  let telegramUpdatesProcessed = 0;
+
+  if (token) {
+    const storeBefore = await readStore();
+    try {
+      const offset =
+        storeBefore.lastTelegramUpdateId > 0 ? storeBefore.lastTelegramUpdateId + 1 : 0;
+      const res = await fetch(
+        `https://api.telegram.org/bot${token}/getUpdates?offset=${offset}&limit=25`,
+        { cache: "no-store" }
+      );
+      if (res.ok) {
+        const payload = (await res.json()) as { ok?: boolean; result?: TelegramUpdate[] };
+        for (const upd of payload.result ?? []) {
+          const handled = await processTelegramUpdate(upd);
+          if (handled) telegramUpdatesProcessed += 1;
+        }
+      }
+    } catch {
+      // ignore transient telegram errors
+    }
+  }
+
+  const store = await readStore();
+  const activeWallets = Array.from(
+    new Set(store.rules.filter((r) => r.active).map((r) => r.walletAddress))
+  );
+
+  let rulesEvaluated = 0;
+  let rulesTriggered = 0;
+
+  for (const wallet of activeWallets) {
+    const res = await runSentinelTick(wallet);
+    rulesEvaluated += res.newLogs.length;
+    rulesTriggered += res.newLogs.filter((l) => l.verdict === "TRIGGERED").length;
+  }
+
+  return {
+    walletsChecked: activeWallets.length,
+    rulesEvaluated,
+    rulesTriggered,
+    telegramUpdatesProcessed,
+  };
 }
 

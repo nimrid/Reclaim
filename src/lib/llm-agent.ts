@@ -316,9 +316,16 @@ export async function runGroundedLlmAgent(
               item.poolLiquidityUsd,
             volume24hUsd: infoRes?.data?.data?.attributes?.volume_usd?.h24 ?? item.volume24hUsd,
             holders30dTrendPct: holdersRes?.trendPct ?? item.holdersTrendPct,
+            price30dTrendPct: item.priceTrend30dPct,
+            sectorComparison: item.sectorComparison,
             top10HolderPct: topHoldersRes?.top10Pct ?? item.topHolderConcentrationPct,
             smartMoney: topTradersRes?.signal ?? item.smartMoney,
             fundamentals: fundRes?.profile ?? item.fundamentals,
+            recentCoinGeckoInsights: (audit.dailyBrief ?? []).filter(
+              (b) =>
+                b.matchedSymbol.toLowerCase() === item.symbol.toLowerCase() ||
+                (coinId && b.relatedCoinIds.includes(coinId))
+            ),
             conviction: item.conviction,
             reclaimableRentSol: item.reclaimableRentSol,
           };

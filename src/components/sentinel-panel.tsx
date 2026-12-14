@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Activity,
   Bell,
@@ -57,6 +57,16 @@ export function SentinelPanel({
   const [tgPendingUrl, setTgPendingUrl] = useState<string | null>(null);
   const [tgSyncing, setTgSyncing] = useState(false);
   const [tgTestSent, setTgTestSent] = useState(false);
+  const tgPollRef = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (tgPollRef.current) {
+        clearInterval(tgPollRef.current);
+        tgPollRef.current = null;
+      }
+    };
+  }, [walletAddress]);
 
   const watchableTokens = useMemo(
     () => items.filter((i) => i.balance > 0 && !i.isPossibleNft).slice(0, 25),
@@ -106,9 +116,10 @@ export function SentinelPanel({
       window.open(data.deepLinkUrl, "_blank", "noopener,noreferrer");
 
       // Poll Telegram getUpdates for 40 seconds so localhost links complete automatically once user taps Start
+      if (tgPollRef.current) clearInterval(tgPollRef.current);
       setTgSyncing(true);
       let attempts = 0;
-      const poll = setInterval(async () => {
+      tgPollRef.current = setInterval(async () => {
         attempts += 1;
         try {
           const syncRes = await fetch("/api/telegram", {
@@ -123,15 +134,18 @@ export function SentinelPanel({
             setTgLink(syncData.link);
             setTgPendingUrl(null);
             setTgSyncing(false);
-            clearInterval(poll);
+            if (tgPollRef.current) clearInterval(tgPollRef.current);
+            tgPollRef.current = null;
           } else if (attempts >= 16) {
             setTgSyncing(false);
-            clearInterval(poll);
+            if (tgPollRef.current) clearInterval(tgPollRef.current);
+            tgPollRef.current = null;
           }
         } catch {
           if (attempts >= 16) {
             setTgSyncing(false);
-            clearInterval(poll);
+            if (tgPollRef.current) clearInterval(tgPollRef.current);
+            tgPollRef.current = null;
           }
         }
       }, 2500);
@@ -234,7 +248,7 @@ export function SentinelPanel({
   const handleAddRule = async (e: React.FormEvent) => {
     e.preventDefault();
     const token = watchableTokens.find((t) => t.mint === effectiveSelectedMint);
-    if (!token) return;
+    if (!token || !thresholdInput.trim()) return;
     const threshold = Number(thresholdInput);
     if (!Number.isFinite(threshold)) return;
 
@@ -329,10 +343,15 @@ export function SentinelPanel({
           <Send className="h-3.5 w-3.5 text-foreground" />
           {tgLink ? (
             <span>
-              Telegram DM alerts active for{" "}
+              Telegram DM active for{" "}
               <strong className="font-mono text-foreground">
                 {tgLink.username ? `@${tgLink.username}` : `Chat ${tgLink.chatId}`}
               </strong>
+              <span className="ml-2 hidden font-mono text-[11px] text-muted-foreground sm:inline">
+                · Reply <code className="text-foreground">/status</code>{" "}
+                <code className="text-foreground">/brief</code>{" "}
+                <code className="text-foreground">/check</code> anytime
+              </span>
             </span>
           ) : tgConfigured ? (
             <span>Link your personal Telegram to receive instant DM alerts when your watch rules trigger.</span>
@@ -573,6 +592,14 @@ export function SentinelPanel({
                       </span>
                     </div>
                     <p className="mt-1 leading-relaxed text-muted-foreground">{entry.reason}</p>
+                    {entry.aiDiagnosis && (
+                      <div className="mt-2 rounded-lg border border-positive-border bg-positive-soft/45 px-2.5 py-2 text-[11px] leading-relaxed text-foreground">
+                        <span className="font-mono text-[10px] font-medium text-positive uppercase">
+                          AI Diagnosis ·{" "}
+                        </span>
+                        {entry.aiDiagnosis}
+                      </div>
+                    )}
                     <div className="mt-1.5 flex items-center justify-between gap-2">
                       <code className="truncate font-mono text-[10px] text-muted-foreground">
                         GET {entry.coingeckoEndpoint}

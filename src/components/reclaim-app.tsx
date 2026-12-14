@@ -15,9 +15,11 @@ import {
   Info,
   Layers,
   Loader2,
+  Newspaper,
   Radio,
   RefreshCw,
   Search,
+  Send,
   ShieldCheck,
   Sparkles,
   Terminal,
@@ -26,6 +28,7 @@ import {
 import {
   cn,
   formatPct,
+  formatRelativeTime,
   formatSol,
   formatTokenAmount,
   formatUsd,
@@ -93,6 +96,8 @@ export function ReclaimApp() {
   >([]);
   const [sentinelRefreshKey, setSentinelRefreshKey] = useState(0);
   const [sentinelRuleCount, setSentinelRuleCount] = useState(0);
+  const [briefSending, setBriefSending] = useState(false);
+  const [briefNotice, setBriefNotice] = useState<string | null>(null);
   const [wsLive, setWsLive] = useState(false);
   const [priceFlash, setPriceFlash] = useState<Record<string, "up" | "down">>({});
   const [sweepingRent, setSweepingRent] = useState(false);
@@ -137,6 +142,7 @@ export function ReclaimApp() {
       setAgentError(null);
       setSweepResult(null);
       setSweepError(null);
+      setBriefNotice(null);
     } catch (err) {
       setAudit(null);
       setError({
@@ -311,11 +317,22 @@ export function ReclaimApp() {
     setGoalInput("");
 
     try {
+      // Send a slimmed audit payload so whale wallets (600+ accounts) stay fast and well under body limits
+      const slimAudit: WalletAuditResult = {
+        ...audit,
+        items: audit.items.slice(0, 120).map((item) => ({
+          ...item,
+          citations: [],
+          holdersSparkline: [],
+          priceSparkline30d: [],
+        })),
+      };
+
       const res = await fetch("/api/agent", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          audit,
+          audit: slimAudit,
           message: trimmed,
           history: agentHistory,
         }),
@@ -446,6 +463,34 @@ export function ReclaimApp() {
       }
     } finally {
       setSweepingRent(false);
+    }
+  };
+
+  const handleSendDailyBrief = async () => {
+    if (!audit || briefSending) return;
+    setBriefSending(true);
+    setBriefNotice(null);
+    try {
+      const res = await fetch("/api/telegram", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          walletAddress: audit.walletAddress,
+          action: "daily_brief",
+          verdict: audit.agentVerdict,
+          insights: audit.dailyBrief,
+        }),
+      });
+      const data = (await res.json()) as { sent?: boolean; error?: string };
+      if (res.ok && data.sent) {
+        setBriefNotice("Daily brief sent to your Telegram DM.");
+      } else {
+        setBriefNotice(data.error || "Connect Telegram in the Sentinel & Telegram tab first.");
+      }
+    } catch {
+      setBriefNotice("Could not send Telegram brief.");
+    } finally {
+      setBriefSending(false);
     }
   };
 
@@ -765,7 +810,7 @@ export function ReclaimApp() {
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="font-mono text-[11px] font-medium tracking-wider text-positive uppercase">
-                      Reduced Rent · Keep Your Tokens
+                      Kept Accounts · Excess Rent Sweep
                     </span>
                     <span className="font-mono text-[11px] text-muted-foreground">
                       ({audit.excessRentAccounts
@@ -779,16 +824,16 @@ export function ReclaimApp() {
                     </span>
                   </div>
                   <p className="mt-1 text-sm text-foreground">
-                    Sweep{" "}
+                    Keep the active holdings CoinGecko protected and still sweep{" "}
                     <strong className="font-mono text-positive tabular-nums">
                       {formatSol(audit.totalExcessRentSol)}
                     </strong>{" "}
                     <span className="font-mono text-xs text-muted-foreground tabular-nums">
-                      (≈ {formatUsd(audit.totalExcessRentUsd)})
+                      (≈ {formatUsd(audit.totalExcessRentUsd)} live via CoinGecko)
                     </span>{" "}
                     above Solana&apos;s{" "}
                     <span className="font-mono text-xs">{formatSol(audit.currentRentFloorSol)}</span>{" "}
-                    floor via P-Token <code className="font-mono text-xs">WithdrawExcessLamports</code>.
+                    rent floor via P-Token <code className="font-mono text-xs">WithdrawExcessLamports</code>.
                   </p>
                 </div>
 
@@ -1166,11 +1211,21 @@ export function ReclaimApp() {
                             <button
                               type="button"
                               role="checkbox"
+                              disabled={item.isPossibleNft}
                               aria-checked={isSelected}
-                              aria-label={`Select ${item.symbol} for harvest`}
+                              aria-label={
+                                item.isPossibleNft
+                                  ? `${item.symbol} is a possible NFT and shielded from batch harvest`
+                                  : `Select ${item.symbol} for harvest`
+                              }
+                              title={
+                                item.isPossibleNft
+                                  ? "Possible SPL NFT — shielded from accidental batch burn"
+                                  : undefined
+                              }
                               onClick={() => toggleMint(item.mint)}
                               className={cn(
-                                "flex h-5 w-5 items-center justify-center rounded-md border transition-colors duration-100",
+                                "flex h-5 w-5 items-center justify-center rounded-md border transition-colors duration-100 disabled:cursor-not-allowed disabled:opacity-35",
                                 isSelected
                                   ? "border-positive bg-positive text-white"
                                   : "border-border-strong bg-background hover:border-foreground"
@@ -1320,6 +1375,60 @@ export function ReclaimApp() {
               </div>
             )}
           </section>
+          )}
+
+          {/* Personalized "My Wallet Today" Brief (CoinGecko /insights filtered to user's holdings) */}
+          {workspaceTab === "positions" && audit.dailyBrief.length > 0 && (
+            <section className="rounded-2xl border border-border bg-surface p-5">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-2 text-xs font-medium tracking-wider text-muted-foreground uppercase">
+                  <Newspaper className="h-3.5 w-3.5 text-foreground" />
+                  <span>My Wallet Today · CoinGecko Insights</span>
+                </div>
+                <div className="flex items-center gap-3">
+                  {briefNotice && (
+                    <span className="text-xs text-muted-foreground">{briefNotice}</span>
+                  )}
+                  <button
+                    type="button"
+                    disabled={briefSending}
+                    onClick={handleSendDailyBrief}
+                    className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-border bg-background px-3 text-xs font-medium text-foreground transition-colors duration-100 hover:bg-surface-subtle active:translate-y-px disabled:opacity-50"
+                  >
+                    {briefSending ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Send className="h-3.5 w-3.5 text-positive" />
+                    )}
+                    <span>Send Daily Brief to Telegram</span>
+                  </button>
+                </div>
+              </div>
+
+              <div className="mt-4 grid gap-3 sm:grid-cols-2">
+                {audit.dailyBrief.map((insight, idx) => (
+                  <article
+                    key={`${insight.title}-${idx}`}
+                    className="rounded-xl border border-border bg-background p-4"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="rounded-md border border-border bg-surface-subtle px-2 py-0.5 font-mono text-[11px] font-medium text-foreground">
+                        {insight.matchedSymbol}
+                      </span>
+                      <span className="font-mono text-[10px] text-muted-foreground">
+                        {formatRelativeTime(insight.postedAt)}
+                      </span>
+                    </div>
+                    <h3 className="mt-2 text-sm font-medium leading-snug text-foreground">
+                      {insight.title}
+                    </h3>
+                    <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">
+                      {insight.description}
+                    </p>
+                  </article>
+                ))}
+              </div>
+            </section>
           )}
         </div>
       )}

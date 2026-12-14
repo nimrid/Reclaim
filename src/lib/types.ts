@@ -31,6 +31,22 @@ export interface Citation {
   docsUrl: string;
 }
 
+export interface CoinInsightItem {
+  title: string;
+  description: string;
+  relatedCoinIds: string[];
+  postedAt: string;
+  matchedSymbol: string;
+}
+
+export interface SectorComparison {
+  categoryName: string;
+  categoryChange24hPct: number;
+  tokenChange24hPct: number | null;
+  relativePct: number | null;
+  signal: "macro_dip" | "sector_laggard" | "outperforming";
+}
+
 export interface FundamentalProfile {
   coingeckoCoinId: string;
   marketCapRank: number | null;
@@ -91,6 +107,9 @@ export interface TokenHarvestItem {
   holdingDays: number | null;
   holdersTrendPct: number | null;
   holdersSparkline: number[];
+  priceSparkline30d: number[];
+  priceTrend30dPct: number | null;
+  sectorComparison: SectorComparison | null;
   topHolderConcentrationPct: number | null;
   topTradersRealizedUsd: number | null;
   smartMoney: SmartMoneySignal | null;
@@ -136,6 +155,7 @@ export interface WalletAuditResult {
     do_not_burn: number;
   };
   rpcTokenAccountsFound: number;
+  dailyBrief: CoinInsightItem[];
   citations: Citation[];
   agentVerdict: string;
 }
@@ -192,6 +212,7 @@ export interface SentinelLogEntry {
   threshold: number;
   triggerType: SentinelTriggerType;
   reason: string;
+  aiDiagnosis?: string;
   coingeckoEndpoint: string;
   stagedMints?: string[];
 }

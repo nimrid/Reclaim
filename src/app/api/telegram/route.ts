@@ -3,6 +3,7 @@ import {
   createTelegramLinkCode,
   disconnectTelegram,
   getTelegramStatus,
+  sendDailyBriefTelegram,
   sendTestTelegramAlert,
   syncTelegramUpdates,
 } from "@/lib/sentinel";
@@ -20,7 +21,9 @@ export async function POST(request: NextRequest) {
   try {
     const body = (await request.json()) as {
       walletAddress?: string;
-      action?: "start_link" | "sync" | "test" | "disconnect";
+      action?: "start_link" | "sync" | "test" | "daily_brief" | "disconnect";
+      verdict?: string;
+      insights?: Array<{ matchedSymbol: string; title: string; description: string }>;
     };
 
     const wallet = body?.walletAddress?.trim();
@@ -41,6 +44,21 @@ export async function POST(request: NextRequest) {
     if (body.action === "test") {
       const sent = await sendTestTelegramAlert(wallet);
       return NextResponse.json({ sent }, { status: sent ? 200 : 400 });
+    }
+
+    if (body.action === "daily_brief") {
+      const sent = await sendDailyBriefTelegram(
+        wallet,
+        body.verdict || "Your daily Solana wallet brief is ready.",
+        Array.isArray(body.insights) ? body.insights : []
+      );
+      return NextResponse.json(
+        {
+          sent,
+          error: sent ? undefined : "Connect Telegram in the Sentinel & Telegram tab first.",
+        },
+        { status: sent ? 200 : 400 }
+      );
     }
 
     if (body.action === "disconnect") {
