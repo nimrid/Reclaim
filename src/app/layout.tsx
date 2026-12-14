@@ -26,7 +26,7 @@ const jetbrainsMono = JetBrains_Mono({
 export const metadata: Metadata = {
   title: "Reclaim — Solana Tax-Loss Harvest & Rent-Reclaim Agent",
   description:
-    "Audit underwater Solana tokens, offset realized 2026 gains, and reclaim locked SOL rent with every figure cited to live CoinGecko Analyst API data.",
+    "Audit underwater Solana tokens, offset realized gains, monitor positions with an autonomous AI Sentinel & Telegram alerts, and reclaim locked SOL rent—every figure cited to live CoinGecko Analyst API data.",
 };
 
 export default function RootLayout({

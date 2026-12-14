@@ -531,8 +531,9 @@ export function ReclaimApp() {
               Turn dead Solana tokens into <span className="italic">real tax savings.</span>
             </h1>
             <p className="mx-auto mt-4 max-w-xl text-base leading-relaxed text-muted-foreground">
-              Reclaim audits your Solana wallet using live CoinGecko PnL, pool liquidity, and 30-day
-              holder trends—separating dead rent traps from rebounding tokens before you sign.
+              Reclaim audits your Solana wallet with live CoinGecko Analyst data, scores every
+              holding on a 4-Pillar Conviction Model, monitors watch rules via Telegram, and lets
+              you swap, rotate, or reclaim SOL rent before you sign.
             </p>
           </>
         )}
@@ -597,24 +598,24 @@ export function ReclaimApp() {
         {!audit && !loading && !error && (
           <div className="mt-14 grid gap-4 text-left sm:grid-cols-3">
             <div className="rounded-2xl border border-border bg-surface p-5">
-              <p className="font-mono text-xs text-positive">01 · Grounded PnL</p>
+              <p className="font-mono text-xs text-positive">01 · Grounded PnL &amp; AI Agent</p>
               <h2 className="mt-2 font-serif text-xl text-foreground">Every number cited</h2>
               <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">
-                Realized gains, cost basis, and pool depth pulled live from CoinGecko Pro endpoints—zero mock data.
+                Realized gains, cost basis, pool depth, and live WebSocket streams pulled from CoinGecko Pro—backed by a tool-calling AI agent and 24/7 Sentinel.
               </p>
             </div>
             <div className="rounded-2xl border border-border bg-surface p-5">
-              <p className="font-mono text-xs text-warning">02 · Rebound Shield</p>
+              <p className="font-mono text-xs text-warning">02 · 4-Pillar Conviction</p>
               <h2 className="mt-2 font-serif text-xl text-foreground">Never burn a winner</h2>
               <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">
-                Checks 30-day holder growth and DEX volume so underwater tokens with active recovery stay protected.
+                Scores global rank, volume, GitHub commits, sector move, 30-day holder divergence, and smart-money exits so active ecosystems stay protected.
               </p>
             </div>
             <div className="rounded-2xl border border-border bg-surface p-5">
               <p className="font-mono text-xs text-foreground">03 · Atomic Execution</p>
-              <h2 className="mt-2 font-serif text-xl text-foreground">Swap, burn &amp; export</h2>
+              <h2 className="mt-2 font-serif text-xl text-foreground">Swap, reclaim &amp; export</h2>
               <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">
-                Routes liquid losers via Jupiter, reclaims live SOL rent on closed accounts &amp; sweeps excess rent on kept accounts via P-Token.
+                Swap or rotate liquid losers via Jupiter, reclaim rent on dead accounts, sweep excess rent on kept accounts via P-Token, and export a CPA CSV receipt.
               </p>
             </div>
           </div>
@@ -630,7 +631,7 @@ export function ReclaimApp() {
               <span>
                 {loadingStep === 0 && "Fetching live Solana PnL & cost basis from CoinGecko Analyst API..."}
                 {loadingStep === 1 && "Inspecting DEX pool liquidity & SPL token accounts on Solana RPC..."}
-                {loadingStep === 2 && "Analyzing 30-day holder trajectories & optimizing harvest batch..."}
+                {loadingStep === 2 && "Scoring 4-pillar conviction, 30-day holders & wallet insights..."}
               </span>
             </div>
             <div className="mt-5 h-9 w-2/3 animate-pulse rounded-lg bg-surface-subtle" />
@@ -662,7 +663,7 @@ export function ReclaimApp() {
               <p className="mt-1.5 text-sm leading-relaxed text-foreground/85">{error.message}</p>
               {error.code === "MISSING_API_KEY" && (
                 <div className="mt-3 rounded-xl border border-border bg-surface p-3.5 font-mono text-xs text-foreground">
-                  <p className="text-muted-foreground"># /Users/hng/reclaim/.env.local</p>
+                  <p className="text-muted-foreground"># .env.local</p>
                   <p className="mt-1">COINGECKO_API_KEY=CG-your-analyst-key</p>
                 </div>
               )}

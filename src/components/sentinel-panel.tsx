@@ -295,7 +295,7 @@ export function SentinelPanel({
             <span>Autonomous Dec 31 Harvest Sentinel</span>
           </div>
           <p className="mt-1 text-xs text-muted-foreground">
-            Continuously checks live CoinGecko liquidity, prices &amp; 30d holders against your rules—staging a harvest batch automatically when conditions trip.
+            Watches live CoinGecko WebSocket ticks, liquidity &amp; 30d holders against your rules—running a grounded AI Diagnosis, staging a harvest batch, and alerting you via Telegram DM when conditions trip.
           </p>
         </div>
 
@@ -354,12 +354,12 @@ export function SentinelPanel({
               </span>
             </span>
           ) : tgConfigured ? (
-            <span>Link your personal Telegram to receive instant DM alerts when your watch rules trigger.</span>
+            <span>Link your personal Telegram for instant trigger alerts, daily wallet briefs, and 2-way /status, /brief &amp; /check commands.</span>
           ) : (
             <span>
               Add <code className="font-mono text-foreground">TELEGRAM_BOT_TOKEN</code> &amp;{" "}
               <code className="font-mono text-foreground">NEXT_PUBLIC_TELEGRAM_BOT_USERNAME</code> in{" "}
-              <code className="font-mono text-foreground">.env</code> to enable per-user Telegram DMs.
+              <code className="font-mono text-foreground">.env.local</code> to enable per-user Telegram DMs.
             </span>
           )}
         </div>
