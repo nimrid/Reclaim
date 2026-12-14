@@ -25,7 +25,7 @@ Reclaim uses **14 live CoinGecko Pro / Analyst API endpoints + WebSocket (`G1` &
 | `GET /coins/{id}` | Powers the **4-Pillar Conviction Score** using global market rank, global 24h volume, 1Y performance, categories, and GitHub developer commits so active ecosystems (e.g., `wNEAR`, `ZEC`) are protected by default. |
 | `GET /onchain/pools/megafilter` | Powers **Harvest & Rotate** by surfacing CoinGecko-listed, high-liquidity Solana pools (`cbBTC`, `WETH`, `ZEC`, `syrupUSDC`) as optional Jupiter swap destinations. |
 | `GET /onchain/simple/networks/solana/token_price/{addresses}` | Powers the **Live Jupiter vs. CoinGecko Spread Guard** immediately before signing swaps. |
-| `WSS wss://stream.coingecko.com/v1` (`OnchainSimpleTokenPrice` / `G1`) | Server-side WebSocket → SSE proxy (`/api/stream`) streaming live Solana token prices and pool liquidity into the audited ledger without exposing the API key to the browser. |
+| `WSS wss://stream.coingecko.com/v1` (`OnchainSimpleTokenPrice` `G1` + `CGSimplePrice` `C1`) | Server-side WebSocket → SSE proxy (`/api/stream`) streaming live Solana token prices, pool liquidity, real-time Sentinel triggers, and live SOL/USD rent valuation without exposing the API key to the browser. |
 | `GET /simple/price?ids=solana&vs_currencies=usd` | Live SOL/USD pricing for exact rent-reclaim valuation. |
 
 *Market prices, wallet PnL, pool liquidity, and holder analytics are powered by [CoinGecko API](https://www.coingecko.com/en/api).*
@@ -79,6 +79,22 @@ Reclaim uses **14 live CoinGecko Pro / Analyst API endpoints + WebSocket (`G1` &
    npm run dev
    ```
    Open [http://localhost:3000](http://localhost:3000).
+
+4. **(Optional) Run the 24/7 headless Sentinel worker**
+   In a second terminal, keep autonomous monitoring + 2-way Telegram commands (`/status`, `/brief`, `/check`) running even with zero browser tabs open:
+   ```bash
+   npm run sentinel
+   ```
+
+---
+
+## Screenshots
+
+> Add 2–4 screenshots or GIFs in `public/screenshots/` before submitting (required by the hackathon checklist):
+> 1. **Verdict Hero & 7-Column Positions Ledger** (showing `Live WS (G1 + C1)`, Excess Rent Sweep, and `My Wallet Today · CoinGecko Insights`)
+> 2. **"Why?" Citations Drawer** (showing 4-Pillar Conviction Score, Sector-Relative Signal, 30d Price vs. Holders Divergence, and CoinGecko endpoint citations)
+> 3. **AI Agent Tab** (showing multi-turn conversation + Grounded Tool Trace)
+> 4. **Sentinel & Telegram Tab / Mobile DM** (showing triggered Autonomous AI Diagnosis + 2-way `/status` & `/brief` Telegram commands)
 
 ---
 
