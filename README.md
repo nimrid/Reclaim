@@ -1,5 +1,7 @@
 # Reclaim — Autonomous Solana Tax-Loss Harvest & Rent-Reclaim Agent
 
+**Live App:** [https://reclaim-t5jb.onrender.com](https://reclaim-t5jb.onrender.com)
+
 **Research, monitor, decide, and act on underwater Solana positions — with every figure grounded in live CoinGecko Analyst API data.**
 
 Execution utilities like Sol Incinerator handle the mechanics of closing accounts or selling dead assets once you already know what to dump. **Reclaim is the AI decision, research, and monitoring layer**: it audits your live Solana realized gains vs. unrealized losses, scores every holding on a **4-Pillar Conviction Model** so you don't dump active ecosystems (`wNEAR`, `ZEC`, etc.) for a small tax offset, prioritizes Short-Term losses, recommends CoinGecko Megafilter rotation peers, monitors watch rules autonomously via **per-user Telegram DM alerts**, and executes zero-fee Jupiter swaps + `VersionedTransaction` SPL rent reclamation.

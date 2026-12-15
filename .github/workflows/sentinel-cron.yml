@@ -1,0 +1,16 @@
+name: Autonomous Sentinel Heartbeat
+
+on:
+  schedule:
+    # Runs every 5 minutes to evaluate all active Sentinel watch rules and keep Render warm
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+
+jobs:
+  sentinel-tick:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger Reclaim Autonomous Sentinel Cron
+        run: |
+          curl -fsS -X POST "https://reclaim-t5jb.onrender.com/api/sentinel/cron" \
+            -H "Content-Type: application/json"
